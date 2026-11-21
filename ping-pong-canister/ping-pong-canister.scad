@@ -26,7 +26,7 @@ lid_outer_r = lid_inner_r + (groove_size * 0.707) + lid_wall;
 lid_h = 18.0;
 
 // Z-height of the locking pegs on the canister
-peg_z = canister_h - 6;
+peg_z = canister_h - 7.5;
 
 // --- Helper Modules ---
 
@@ -70,7 +70,6 @@ module canister() {
 
 module lid() {
     // Defines the bayonet groove path in the Lid's top-down print orientation
-    // Format: [rotation_angle, z_height]
     pts = [
         [0, lid_h + 1],           // P1: Entry cut (open at the lip)
         [0, lid_wall + 7],        // P2: Vertical drop
@@ -95,11 +94,20 @@ module lid() {
         translate([0, 0, lid_wall])
         cylinder(r=lid_inner_r, h=lid_h + 1);
 
-        // Outer top chamfer (prevent elephant foot and adds a nice edge)
+        // --- NEW: 45-Degree Chamfer at the Bottom (Base of the print) ---
+        // Tapers the knurls and lid base smoothly at 45 degrees
         translate([0, 0, -0.01])
         difference() {
-            cylinder(r=lid_outer_r + 3, h=1.5);
-            cylinder(r1=lid_outer_r - 1.5, r2=lid_outer_r + 0.5, h=1.5);
+            cylinder(r=lid_outer_r + 5, h=2.5);
+            cylinder(r1=lid_outer_r - 1.0, r2=lid_outer_r + 1.5, h=2.5);
+        }
+
+        // --- NEW: 45-Degree Chamfer at the Top (Open rim of the print) ---
+        // Tapers the ends of the knurls so there is no 90-degree overhang
+        translate([0, 0, lid_h - 2.49])
+        difference() {
+            cylinder(r=lid_outer_r + 5, h=2.5);
+            cylinder(r1=lid_outer_r + 1.5, r2=lid_outer_r - 1.0, h=2.5);
         }
 
         // Inner lip chamfer (helps guide the lid onto the canister)
@@ -126,6 +134,10 @@ module lid() {
 }
 
 // --- Render Layout ---
-// Positioned side-by-side ready for a single print job.
 translate([canister_r + 5, 0, 0]) canister();
-translate([-lid_outer_r - 5, 0, 0]) lid();
+//translate([-lid_outer_r - 5, 0, 0]) lid();
+/*canister();
+rotate([180,0,0])
+  translate([0,0,-canister_h])
+  lid();
+*/
