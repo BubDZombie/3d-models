@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Generates a 100% gap-free aperiodic Turtle (Tile(sqrt(3), 1)) mosaic on the
-exact [3.4.6.4] Laves kite lattice and writes out a complete OpenSCAD program
-for the interlocking 2-piece Golden-Ratio Christmas Tree ornament.
+exact [3.4.6.4] Laves kite lattice and writes an OpenSCAD 2021.01 (CGAL)-friendly
+program for the interlocking 2-piece Golden-Ratio Christmas Tree ornament.
 """
 
 import math
@@ -15,12 +15,12 @@ sys.setrecursionlimit(5000)
 # =====================================================================
 # TWEAKABLE GENERATOR SETTINGS
 # =====================================================================
-TILE_SCALE = 5.4          # Uniform Turtle scale (mm). Smaller = more tiles in tree (try 4.2 - 6.5)
+TILE_SCALE = 3.14159      # Uniform Turtle scale (mm)
 TOTAL_HEIGHT = 100.0      # Total ornament height (mm)
-NUM_TIERS_DEFAULT = 2     # Default tiers in OpenSCAD (mesh covers both 2 and 3 tiers!)
-FRAME_BORDER = 2.0        # Tree border width (mm)
-PLATE_THICKNESS = 2.0     # Extrusion thickness (mm)
-STROKE_THICKNESS = 0.85   # Inside stroke width per Turtle (shared interior web = 2x this)
+NUM_TIERS_DEFAULT = 3     # Default tiers in OpenSCAD (2 or 3)
+FRAME_BORDER = 1.2        # Tree border width (mm)
+PLATE_THICKNESS = 1.2     # Extrusion thickness (mm)
+STROKE_THICKNESS = 0.6    # Inside stroke width per Turtle (shared interior web = 2x this)
 OUTPUT_SCAD = "turtle_tree_ornament.scad"
 
 # =====================================================================
@@ -31,25 +31,20 @@ NORM_F = 2.0 / (S3 + 1.0)
 B_LEN = 1.0 * NORM_F * TILE_SCALE
 A_LEN = S3 * B_LEN
 
-# Shift lattice origin to the visual center of the 100mm tree
 ORIGIN_X_MM = 0.0
-ORIGIN_Y_MM = 44.0
+ORIGIN_Y_MM = 46.0
 
-# Canonical closed 14-step perimeter walk of Tile(a, b): (0 = a-edge, 1 = b-edge), angle_deg
 EDGE_STEPS = [
     (0,   0), (0,   0), (0,  60), (1, 330), (1,  30),
     (0, 120), (0, 180), (1,  90), (1, 150), (0, 240),
     (0, 180), (1, 270), (1, 210), (0, 300),
 ]
 
-# 6 axial hex neighbor steps at 0, 60, 120, 180, 240, 300 degrees
 HEX_DIRS = [(1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1)]
-
 POPCOUNT = getattr(int, "bit_count", lambda x: bin(x).count("1"))
 
 
 def build_base_turtle_dim():
-    """Walks dimensionless Turtle vertices where a = sqrt(3), b = 1.0."""
     verts = []
     x, y = 0.0, 0.0
     for etype, ang_deg in EDGE_STEPS:
@@ -98,7 +93,6 @@ def point_in_poly(pt, poly):
 
 
 def kite_neighbors(q, r, k):
-    """Exact 4 edge-adjacent kites on the [3.4.6.4] Laves lattice."""
     dq1, dr1 = HEX_DIRS[k]
     dq2, dr2 = HEX_DIRS[(k + 1) % 6]
     return (
@@ -110,7 +104,6 @@ def kite_neighbors(q, r, k):
 
 
 def precompute_orientation_templates():
-    """Finds the exact 10 kite offsets (dq, dr, k) for all 12 Turtle orientations."""
     templates = {}
     for mir in (0, 1):
         for rot_deg in range(0, 360, 60):
@@ -126,27 +119,21 @@ def precompute_orientation_templates():
     return templates
 
 
-# =====================================================================
-# BITMASK EXACT-COVER SOLVER (GUARANTEED ZERO GAPS & ZERO PINHOLES)
-# =====================================================================
 def solve_turtle_patch():
     t0 = time.time()
     templates = precompute_orientation_templates()
 
-    # Convex padded pentagon (in mm) enclosing BOTH 2-tier and 3-tier 100mm trees
-    # (including upper triangle ears!) with +6mm safety margin on every side.
     padded_hull_mm = [
-        (-48.0, -6.0),
-        ( 48.0, -6.0),
-        ( 34.0, 60.0),
+        (-52.0, -6.0),
+        ( 52.0, -6.0),
+        ( 42.0, 70.0),
         (  0.0, 108.0),
-        (-34.0, 60.0),
+        (-42.0, 70.0),
     ]
 
-    # Build finite kite universe around the tree
     req_kites = []
     opt_kites = []
-    grid_radius = int(math.ceil(115.0 / (3.0 * B_LEN))) + 5
+    grid_radius = int(math.ceil(120.0 / (3.0 * B_LEN))) + 5
 
     for q in range(-grid_radius, grid_radius + 1):
         for r in range(-grid_radius, grid_radius + 1):
@@ -166,7 +153,6 @@ def solve_turtle_patch():
     num_req = len(req_kites)
     num_all = len(all_kites)
 
-    # Identify outer-rim kites for fast BFS pinhole detection
     rim_ids = [
         kite_to_id[kt]
         for kt in opt_kites
@@ -181,9 +167,7 @@ def solve_turtle_patch():
         for i in range(num_req)
     ]
 
-    # Enumerate all candidate placements covering at least 1 required kite.
-    # Put mir == 0 BEFORE mir == 1 so lowest-bit extraction naturally prefers unflipped tiles!
-    placements = []  # (q, r, rot_deg, mir, all_mask, req_set)
+    placements = []
     for mir in (0, 1):
         for rot_deg in range(0, 360, 60):
             tmpl = templates[(rot_deg, mir)]
@@ -212,9 +196,8 @@ def solve_turtle_patch():
     num_p = len(placements)
     all_p_mask = (1 << num_p) - 1
 
-    # Map each kite -> bitmask of placements covering it, and conflicts per placement
     kite_to_pmask = [0] * num_all
-    for pid, (_, _, _, _, _, _) in enumerate(placements):
+    for pid in range(num_p):
         am = placements[pid][4]
         tmp = am
         while tmp:
@@ -235,14 +218,12 @@ def solve_turtle_patch():
             tmp ^= lsb
         conflict_pmask[pid] = cm
 
-    # Radial priority from center of tree
     req_dist = []
     for i in range(num_req):
         cx, cy = kite_centroid_dim(*req_kites[i])
         req_dist.append(math.hypot(cx, cy))
 
     def find_enclosed_pinholes(covered_all_mask):
-        """Returns set of uncovered kite IDs trapped inside the placed patch."""
         visited = covered_all_mask
         queue = [rid for rid in rim_ids if not (visited & (1 << rid))]
         for rid in queue:
@@ -265,17 +246,16 @@ def solve_turtle_patch():
             trapped_mask ^= lsb
         return trapped
 
-    # Find central reflected seed placements to give the canonical focal cluster
     seed_pids = [
         pid for pid, (q, r, rot, mir, _, _) in enumerate(placements)
         if q == 0 and r == 0 and mir == 1
     ]
 
     rng = random.Random(42)
-    for attempt in range(20):
+    for attempt in range(25):
         activity = [-0.01 * req_dist[i] + rng.uniform(0, 0.002) for i in range(num_req)]
         nodes = [0]
-        max_nodes = 40000
+        max_nodes = 50000
 
         def backtrack(uncovered_req, covered_req_set, alive_p, covered_all_mask, chosen):
             nodes[0] += 1
@@ -283,11 +263,9 @@ def solve_turtle_patch():
                 return None
 
             if not uncovered_req:
-                # Verify zero trapped pinholes even in the outer overhanging skirt!
                 trapped = find_enclosed_pinholes(covered_all_mask)
                 if not trapped:
                     return chosen
-                # Try filling trapped pocket if valid, otherwise backtrack
                 t_kid = trapped[0]
                 opts = kite_to_pmask[t_kid] & alive_p
                 while opts:
@@ -305,7 +283,6 @@ def solve_turtle_patch():
                         return res
                 return None
 
-            # MRV + Wavefront adjacency + MiniSat-style conflict activity
             best_k = -1
             best_opts = 0
             best_key = (999999, 1, 999999.0)
@@ -316,7 +293,6 @@ def solve_turtle_patch():
                     activity[k] += 1.0
                     return None
                 if (opts & (opts - 1)) == 0:
-                    # Forced move (exactly 1 valid placement)! Take immediately.
                     best_k = k
                     best_opts = opts
                     break
@@ -362,7 +338,6 @@ def solve_turtle_patch():
             sol = backtrack(init_uncovered, frozenset(), all_p_mask, 0, [])
 
         if sol is not None:
-            # Strict independent verification before returning!
             check_mask = 0
             for pid in sol:
                 pm = placements[pid][4]
@@ -390,9 +365,6 @@ def solve_turtle_patch():
     raise RuntimeError("Failed to find tiling within retry budget.")
 
 
-# =====================================================================
-# WRITE COMPLETE OPENSCAD FILE
-# =====================================================================
 def write_openscad(poses_mm):
     verts_mm_str = ",\n    ".join(
         f"[{v[0] * B_LEN:.6f}, {v[1] * B_LEN:.6f}]" for v in BASE_VERTS_DIM
@@ -401,22 +373,18 @@ def write_openscad(poses_mm):
         f"[{tx:.5f}, {ty:.5f}, {rot}, {mir}]" for tx, ty, rot, mir in poses_mm
     )
 
-    scad_code = f"""// Auto-generated by generate_turtle_tree.py
+    scad_code = f"""// Auto-generated by generate-christmas-tree-scad.py (OpenSCAD 2021.01 CGAL-hardened)
 // Verified 100% gap-free & pinhole-free uniform Turtle tiling ({len(poses_mm)} tiles)
 
 /* [Ornament Layout & Render Mode] */
 part_to_render = "Side-by-Side Print Plate"; // ["Side-by-Side Print Plate", "3D Assembled Preview", "Tree A (Bottom Slot)", "Tree B (Top Slot)", "Mesh Only (Debug)"]
 
-// Number of golden-ratio equilateral triangle tiers (both 2 and 3 are 100% covered!)
 num_tiers = {NUM_TIERS_DEFAULT}; // [2, 3]
-
-// Total ornament height (mm)
 total_height = {TOTAL_HEIGHT:.1f};
-
-// Outer tree frame border width (mm)
 frame_border = {FRAME_BORDER:.2f}; // [1.0:0.2:6.0]
-
 keep_inner_triangle_bars = false;
+
+scaling_mode = "Plate Volume / Area (1/sqrt(phi))"; // ["Plate Volume / Area (1/sqrt(phi))", "3D Cone Volume (1/cbrt(phi))", "Edge Length (1/phi)"]
 
 /* [Print Thickness & Interlocking Slot] */
 plate_thickness   = {PLATE_THICKNESS:.2f}; // [1.0:0.2:6.0]
@@ -425,26 +393,28 @@ slot_collar_wall  = 1.40; // [0.8:0.2:3.0]
 full_height_spine = false;
 
 /* [Stroke & Fine-Tuning] */
-// Inside stroke width on each Turtle (shared interior walls = 2x this width)
-stroke_thickness = {STROKE_THICKNESS:.2f}; // [0.3:0.05:3.0]
-
-// Small nudge (+/- 5mm) if you want to shift the crop slightly inside the safety margin
+stroke_thickness = {STROKE_THICKNESS:.2f}; // [0.3:0.05:2.0]
 nudge_x = 0.0; // [-5:0.5:5]
 nudge_y = 0.0; // [-5:0.5:5]
 
-$fn = 64;
+$fn = 32;
 
 // --- Golden-Ratio Centroid-Stacked Triangles ---
 phi = (1 + sqrt(5)) / 2;
 
-function extra_height_factor(n, i = 1) =
-    (i >= n) ? 0 : (2 / 3) * pow(1 / phi, i) + extra_height_factor(n, i + 1);
+tier_scale =
+    (scaling_mode == "Plate Volume / Area (1/sqrt(phi))") ? (1 / sqrt(phi)) :
+    (scaling_mode == "3D Cone Volume (1/cbrt(phi))")      ? pow(1 / phi, 1 / 3) :
+                                                            (1 / phi);
 
-h0 = total_height / (1 + extra_height_factor(num_tiers));
+function extra_height_factor(n, r, i = 1) =
+    (i >= n) ? 0 : (2 / 3) * pow(r, i) + extra_height_factor(n, r, i + 1);
+
+h0 = total_height / (1 + extra_height_factor(num_tiers, tier_scale));
 s0 = h0 * 2 / sqrt(3);
 
-function tier_height(i) = h0 * pow(1 / phi, i);
-function tier_side(i)   = s0 * pow(1 / phi, i);
+function tier_height(i) = h0 * pow(tier_scale, i);
+function tier_side(i)   = s0 * pow(tier_scale, i);
 function tier_y_base(i) =
     (i == 0) ? 0 :
     tier_y_base(i - 1) + tier_height(i - 1) - tier_height(i) / 3;
@@ -457,26 +427,28 @@ module single_tier_poly(i) {{
 }}
 
 module golden_tree_silhouette_2d() {{
-    union() {{
-        for (i = [0 : num_tiers - 1])
-            single_tier_poly(i);
-    }}
+    render(convexity = 10)
+        union() {{
+            for (i = [0 : num_tiers - 1])
+                single_tier_poly(i);
+        }}
 }}
 
 module golden_tree_frame_2d() {{
-    if (keep_inner_triangle_bars) {{
-        for (i = [0 : num_tiers - 1]) {{
+    render(convexity = 10)
+        if (keep_inner_triangle_bars) {{
+            for (i = [0 : num_tiers - 1]) {{
+                difference() {{
+                    single_tier_poly(i);
+                    offset(delta = -frame_border) single_tier_poly(i);
+                }}
+            }}
+        }} else {{
             difference() {{
-                single_tier_poly(i);
-                offset(delta = -frame_border) single_tier_poly(i);
+                golden_tree_silhouette_2d();
+                offset(delta = -frame_border) golden_tree_silhouette_2d();
             }}
         }}
-    }} else {{
-        difference() {{
-            golden_tree_silhouette_2d();
-            offset(delta = -frame_border) golden_tree_silhouette_2d();
-        }}
-    }}
 }}
 
 // --- Exact Precomputed Turtle Vertices (mm, scale = {TILE_SCALE}) ---
@@ -492,21 +464,24 @@ turtle_poses = [
 module single_turtle_stroke_2d() {{
     difference() {{
         polygon(points = turtle_verts);
-        offset(delta = -stroke_thickness)
+        offset(r = -stroke_thickness)
             polygon(points = turtle_verts);
     }}
 }}
 
 module uniform_turtle_mesh_2d() {{
-    translate([nudge_x, nudge_y])
-        for (p = turtle_poses)
-            translate([p[0], p[1]])
-                rotate([0, 0, p[2]])
-                    mirror([p[3] ? 1 : 0, 0, 0])
-                        single_turtle_stroke_2d();
+    render(convexity = 10)
+        translate([nudge_x, nudge_y])
+            union() {{
+                for (p = turtle_poses)
+                    translate([p[0], p[1]])
+                        rotate([0, 0, p[2]])
+                            mirror([p[3] ? 1 : 0, 0, 0])
+                                single_turtle_stroke_2d();
+            }}
 }}
 
-// --- Combined Tree Half (Frame + Cropped Mesh + Cross-Lap Slot) ---
+// --- Combined Tree Half (CGAL-2021.01-Safe 2D Stages + Slot Lid) ---
 module tree_half_2d(slot_type = "bottom") {{
     slot_w = plate_thickness + slot_clearance;
     mid_y  = total_height * 0.50;
@@ -514,28 +489,31 @@ module tree_half_2d(slot_type = "bottom") {{
     slot_y_start = (slot_type == "bottom") ? -1.0 : mid_y;
     slot_h       = (slot_type == "bottom") ? (mid_y + 1.0) : (total_height - mid_y + 2.0);
 
-    collar_y_start = full_height_spine ? 0 : slot_y_start;
-    collar_h       = full_height_spine ? total_height : slot_h;
+    collar_y_start = full_height_spine ? 0 :
+                     (slot_type == "bottom") ? 0 : (mid_y - slot_collar_wall);
+    collar_y_end   = full_height_spine ? total_height :
+                     (slot_type == "bottom") ? (mid_y + slot_collar_wall) : total_height;
 
-    difference() {{
-        union() {{
-            golden_tree_frame_2d();
-
-            intersection() {{
-                golden_tree_silhouette_2d();
-                uniform_turtle_mesh_2d();
+    render(convexity = 10)
+        difference() {{
+            union() {{
+                golden_tree_frame_2d();
+                render(convexity = 10)
+                    intersection() {{
+                        golden_tree_silhouette_2d();
+                        uniform_turtle_mesh_2d();
+                    }}
+                render(convexity = 10)
+                    intersection() {{
+                        golden_tree_silhouette_2d();
+                        translate([-(slot_w / 2 + slot_collar_wall), collar_y_start])
+                            square([slot_w + 2 * slot_collar_wall, collar_y_end - collar_y_start]);
+                    }}
             }}
 
-            intersection() {{
-                golden_tree_silhouette_2d();
-                translate([-(slot_w / 2 + slot_collar_wall), collar_y_start])
-                    square([slot_w + 2 * slot_collar_wall, collar_h]);
-            }}
+            translate([-slot_w / 2, slot_y_start])
+                square([slot_w, slot_h]);
         }}
-
-        translate([-slot_w / 2, slot_y_start])
-            square([slot_w, slot_h]);
-    }}
 }}
 
 // --- Render Modes ---
